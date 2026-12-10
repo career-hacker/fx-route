@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FX Route</title>
+<style>
+:root{--bg:#fff;--ink:#111;--muted:#8a8a8a;--line:#ececec;--go:#12805c;--wait:#b4442f;--track:#eee}
+@media (prefers-color-scheme:dark){:root{--bg:#0e0e0e;--ink:#f2f2f2;--muted:#7d7d7d;--line:#222;--go:#4fd1a1;--wait:#f0907c;--track:#242424}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:460px;margin:0 auto;padding:28px 22px 60px}
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:26px}
+header b{font-size:15px;letter-spacing:.02em}
+.m{color:var(--muted);font-size:13px}
+button,input{font:inherit;color:inherit}
+.tog button{background:none;border:0;padding:2px 6px;color:var(--muted);cursor:pointer;font-size:13px}
+.tog button.on{color:var(--ink);font-weight:600}
+details{border-top:1px solid var(--line)}
+details:last-of-type{border-bottom:1px solid var(--line)}
+summary{list-style:none;cursor:pointer;padding:18px 0}
+summary::-webkit-details-marker{display:none}
+.top{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.leg{font-size:13px;color:var(--muted)}
+.word{font-size:24px;font-weight:650;letter-spacing:-.01em}
+.go{color:var(--go)} .wait{color:var(--wait)} .fair{color:var(--ink)} .any{color:var(--muted)}
+.rate{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.bar{height:3px;background:var(--track);border-radius:3px;margin-top:12px;position:relative}
+.bar i{position:absolute;top:-3px;width:9px;height:9px;border-radius:50%;background:var(--ink);transform:translateX(-50%)}
+.more{padding:0 0 18px;font-size:13px;color:var(--muted)}
+.more p{margin:6px 0 0}
+svg{display:block;width:100%;height:auto;margin-top:4px}
+.calc{padding:0 0 20px}
+.calc label{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:13px;color:var(--muted);padding:5px 0}
+.calc input{width:128px;text-align:right;border:0;border-bottom:1px solid var(--line);background:none;padding:4px 0;font-variant-numeric:tabular-nums;border-radius:0;outline:0}
+.calc input:focus{border-bottom-color:var(--ink)}
+.out{margin-top:16px}
+.out .word{font-size:30px}
+.out table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.out td{padding:3px 0}.out td:last-child{text-align:right}
+#msg{font-size:13px;color:var(--wait);margin-bottom:14px}
+footer{margin-top:22px;font-size:12px;color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <b>FX Route</b>
+  <span class="tog" id="tog"><button data-r="USD">USD</button><button data-r="EUR">EUR</button></span>
+</header>
+<div id="msg"></div>
+<div id="rows"></div>
+<details id="calcBox">
+  <summary><div class="top"><span class="leg">Calculator</span><span class="rate" id="calcSum"></span></div></summary>
+  <div class="calc">
+    <label>Send ₽<input id="amt" inputmode="decimal"></label>
+    <label>Sending fee %<input id="f1p" inputmode="decimal" placeholder="0"></label>
+    <label>Bakai: som per ₽<input id="r1" inputmode="decimal"></label>
+    <label><span>Bakai: som per <span class="rc"></span></span><input id="r2" inputmode="decimal"></label>
+    <label><span>SWIFT fee <span class="rc"></span></span><input id="f3f" inputmode="decimal" placeholder="0"></label>
+    <label><span>UK bank: <span class="rc"></span> per £</span><input id="r3" inputmode="decimal"></label>
+    <div class="out" id="out"></div>
+  </div>
+</details>
+<footer id="foot"></footer>
+</main>
+<script>
+(function(){
+'use strict';
+var API='https://api.frankfurter.dev/v2/rates?base=KGS&quotes=RUB,USD,EUR,GBP';
+var FALLBACK='https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/kgs.json';
+var KEY='fxroute.min.v1',$=function(i){return document.getElementById(i)};
+var MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
+var SYM={USD:'$',EUR:'€'};
+var PAIRS={
+  rubkgs:{name:'Roubles → som',f:function(o){return 1/o.RUB},mk:function(v){return '1 ₽ = '+v.toFixed(4)+' som'}},
+  kgsusd:{name:'Som → dollars',f:function(o){return o.USD},mk:function(v){return '$1 = '+(1/v).toFixed(2)+' som'}},
+  kgseur:{name:'Som → euros',f:function(o){return o.EUR},mk:function(v){return '€1 = '+(1/v).toFixed(2)+' som'}},
+  usdgbp:{name:'Dollars → pounds',f:function(o){return o.GBP/o.USD},mk:function(v){return '£1 = $'+(1/v).toFixed(4)}},
+  eurgbp:{name:'Euros → pounds',f:function(o){return o.GBP/o.EUR},mk:function(v){return '£1 = €'+(1/v).toFixed(4)}},
+  rubgbp:{name:'Whole route · roubles → pounds',f:function(o){return o.GBP/o.RUB},mk:function(v){return '£1 = ₽'+(1/v).toFixed(2)}}
+};
+var st={route:'USD',amt:'100000',USD:{},EUR:{},cache:null};
+try{var s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&s.route){st=s;st.USD=st.USD||{};st.EUR=st.EUR||{}}}catch(e){}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}}
+var daily=[],weekly=[],latest=null,openRow={};
+
+function num(v){v=String(v==null?'':v).replace(/[\s,]/g,'');return v===''?NaN:parseFloat(v)}
+function fmt(n,dp){return isFinite(n)?n.toLocaleString('en-GB',{minimumFractionDigits:dp,maximumFractionDigits:dp}):'–'}
+function pct(n){return (n>=0?'+':'−')+Math.abs(n).toFixed(1)+'%'}
+function iso(d){return d.toISOString().slice(0,10)}
+function ago(n){var d=new Date();d.setUTCDate(d.getUTCDate()-n);return iso(d)}
+function mean(a){return a.reduce(function(s,v){return s+v},0)/a.length}
+function median(a){var b=a.slice().sort(function(x,y){return x-y}),m=b.length>>1;return b.length%2?b[m]:(b[m-1]+b[m])/2}
+function pivot(rows){var m={},out=[];rows.forEach(function(x){var o=m[x.date];if(!o){o=m[x.date]={date:x.date};out.push(o)}o[String(x.quote).toUpperCase()]=x.rate});
+  return out.filter(function(o){return o.RUB>0&&o.USD>0&&o.EUR>0&&o.GBP>0}).sort(function(a,b){return a.date<b.date?-1:1})}
+function getJSON(u){return fetch(u).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json()})}
+
+function load(){
+  var c=st.cache;
+  if(c&&c.daily&&c.daily.length){daily=c.daily;weekly=c.weekly||[];latest=daily[daily.length-1];render()}
+  if(c&&Date.now()-c.ts<3*3600*1000)return;
+  Promise.all([getJSON(API+'&from='+ago(400)),getJSON(API+'&from=2014-01-01&group=week').catch(function(){return[]})]).then(function(r){
+    var d=pivot(r[0]);if(!d.length)throw new Error('no data');
+    daily=d;weekly=pivot(r[1]);latest=d[d.length-1];st.cache={ts:Date.now(),daily:daily,weekly:weekly};save();$('msg').textContent='';render();
+  }).catch(function(){
+    getJSON(FALLBACK).then(function(j){var k=j.kgs;latest={date:j.date,RUB:k.rub,USD:k.usd,EUR:k.eur,GBP:k.gbp};if(!daily.length)daily=[latest];
+      $('msg').textContent='History unavailable right now. Rates are current; verdicts will return.';render();
+    }).catch(function(){$('msg').textContent=latest?'Offline. Showing rates from '+latest.date+'.':'Could not load rates. Check the connection and reload.'});
+  });
+}
+
+function stats(id){
+  var f=PAIRS[id].f,cur=f(latest),d90=ago(90),d365=ago(365);
+  var y=daily.filter(function(o){return o.date>=d365}).map(function(o){return{d:o.date,v:f(o)}});
+  var q=y.filter(function(p){return p.d>=d90}).map(function(p){return p.v});
+  if(q.length<20)return{cur:cur,ok:false,y:y};
+  var p=100*q.filter(function(v){return v<=cur}).length/q.length;
+  var swing=100*(Math.max.apply(null,q)-Math.min.apply(null,q))/mean(q);
+  var m30=mean(y.filter(function(p){return p.d>=ago(30)}).map(function(p){return p.v}));
+  var word=swing<1.5?['any','Any time']:p>=75?['go','Convert']:p<35?['wait','Wait']:['fair','Fair'];
+  return{cur:cur,ok:true,p:p,swing:swing,vs30:100*(cur/m30-1),word:word,y:y,d90:d90};
+}
+function season(id){
+  if(weekly.length<100)return'';
+  var f=PAIRS[id].f,b={},now=iso(new Date()).slice(0,7),mo=new Date().getMonth()+1,a=[];
+  weekly.forEach(function(o){var k=o.date.slice(0,7);if(k<now)(b[k]=b[k]||[]).push(f(o))});
+  Object.keys(b).forEach(function(k){if(+k.slice(5,7)!==mo)return;var y=+k.slice(0,4),pk=mo===1?(y-1)+'-12':y+'-'+(mo<11?'0':'')+(mo-1);if(b[pk])a.push(100*(mean(b[k])/mean(b[pk])-1))});
+  if(a.length<6)return'';
+  var up=a.filter(function(v){return v>0}).length,r=up/a.length;
+  return MONTHS[mo-1]+' has been better than the month before in '+up+' of '+a.length+' years (typically '+pct(median(a))+'). '+(r>=.7?'Leans your way.':r<=.3?'Leans against you.':'No dependable pattern.');
+}
+function spark(y,d90){
+  if(y.length<3)return'';var W=320,H=56,v=y.map(function(p){return p.v}),mn=Math.min.apply(null,v),mx=Math.max.apply(null,v),rg=mx-mn||1,i90=0;
+  y.forEach(function(p,i){if(p.d<d90)i90=i});
+  var X=function(i){return 2+(W-4)*i/(y.length-1)},Y=function(x){return H-4-(H-8)*(x-mn)/rg};
+  return '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Rate over the past year"><rect x="'+X(i90).toFixed(1)+'" y="0" width="'+(W-2-X(i90)).toFixed(1)+'" height="'+H+'" fill="var(--track)" opacity=".6"/><polyline fill="none" stroke="var(--ink)" stroke-width="1.3" points="'+y.map(function(p,i){return X(i).toFixed(1)+','+Y(p.v).toFixed(1)}).join(' ')+'"/></svg>';
+}
+function row(id){
+  var P=PAIRS[id],s=stats(id);
+  var h='<details data-id="'+id+'"'+(openRow[id]?' open':'')+'><summary><div class="top"><span class="leg">'+P.name+'</span><span class="rate">'+P.mk(s.cur)+'</span></div>';
+  if(!s.ok)return h+'<div class="word any">–</div></summary></details>';
+  h+='<div class="word '+s.word[0]+'">'+s.word[1]+'</div><div class="bar"><i style="left:'+Math.min(98,Math.max(2,s.p)).toFixed(0)+'%"></i></div></summary>'+
+     '<div class="more">'+spark(s.y,s.d90)+'<p>Better than '+Math.round(s.p)+'% of the last 90 days. '+pct(s.vs30)+' against the 30-day average. 90-day swing '+s.swing.toFixed(1)+'%'+(s.swing<1.5?', too small for timing to matter':'')+'.</p>';
+  var se=season(id);if(se)h+='<p>'+se+'</p>';
+  return h+'</div></details>';
+}
+
+function calc(){
+  var o=latest,r=st.route,x=st[r],q=o[r],mid1=1/o.RUB,mid2=1/q,mid3=q/o.GBP;
+  var A=num(st.amt)||0,r1=num(st.r1),r2=num(x.r2),r3=num(x.r3);if(!(r1>0))r1=mid1;if(!(r2>0))r2=mid2;if(!(r3>0))r3=mid3;
+  var f1=num(st.f1p)||0,f3=num(x.f3f)||0,net=A*(1-f1/100),kgs=net*r1,c=kgs/r2,cOut=Math.max(0,c-f3),gbp=cOut/r3,cG=o.GBP/q,midG=A*o.GBP/o.RUB;
+  return{gbp:gbp,mid:midG,cost:midG-gbp,pc:midG>0?100*(midG-gbp)/midG:0,m:[mid1,mid2,mid3],
+    steps:[['Sending fee',(A-net)*o.GBP/o.RUB],['Roubles → som',net*(mid1-r1)*o.GBP],['Som → '+SYM[r],kgs*(1/mid2-1/r2)*cG],['SWIFT fee',(c-cOut)*cG],[SYM[r]+' → pounds',cOut*(1/mid3-1/r3)]]};
+}
+function renderCalc(){
+  if(!latest)return;var R=calc();
+  $('r1').placeholder=R.m[0].toFixed(4);$('r2').placeholder=R.m[1].toFixed(2);$('r3').placeholder=R.m[2].toFixed(4);
+  $('calcSum').textContent='₽'+fmt(num(st.amt)||0,0)+' → £'+fmt(R.gbp,0);
+  $('out').innerHTML='<div class="leg">Arrives</div><div class="word">£'+fmt(R.gbp,2)+'</div><div class="rate">Lost on the way: £'+fmt(R.cost,2)+' · '+R.pc.toFixed(2)+'%</div><table>'+
+    R.steps.filter(function(s){return Math.abs(s[1])>=0.005}).map(function(s){return'<tr><td>'+s[0]+'</td><td>£'+fmt(s[1],2)+'</td></tr>'}).join('')+'</table>';
+}
+function render(){
+  if(!latest)return;var r=st.route;
+  Array.prototype.forEach.call($('tog').children,function(b){b.className=b.dataset.r===r?'on':''});
+  Array.prototype.forEach.call(document.querySelectorAll('.rc'),function(e){e.textContent=SYM[r]});
+  $('rows').innerHTML=['rubkgs',r==='USD'?'kgsusd':'kgseur',r==='USD'?'usdgbp':'eurgbp','rubgbp'].map(row).join('');
+  $('foot').textContent='Mid-market rates, '+latest.date+'. A verdict compares today with the last 90 days. It is not a forecast.';
+  renderCalc();
+}
+function fill(){var x=st[st.route];$('amt').value=st.amt||'';$('f1p').value=st.f1p||'';$('r1').value=st.r1||'';$('r2').value=x.r2||'';$('r3').value=x.r3||'';$('f3f').value=x.f3f||''}
+$('tog').onclick=function(e){var r=e.target.dataset.r;if(!r)return;st.route=r;save();fill();render()};
+$('rows').addEventListener('toggle',function(e){var id=e.target.dataset&&e.target.dataset.id;if(id)openRow[id]=e.target.open},true);
+['amt','f1p','r1','r2','r3','f3f'].forEach(function(k){$(k).addEventListener('input',function(){var v=$(k).value;if(k==='amt'||k==='f1p'||k==='r1')st[k]=v;else st[st.route][k]=v;save();renderCalc()})});
+fill();load();
+})();
+</script>
+</body>
+</html>
