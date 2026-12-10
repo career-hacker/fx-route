@@ -1,1 +1,10 @@
-{}
+{
+ "lastDate": "2026-12-10",
+ "route": "USD",
+ "status": {
+  "rubkgs": "no",
+  "kgsUSD": "no",
+  "USDgbp": "go",
+  "rubgbp": "go"
+ }
+}
